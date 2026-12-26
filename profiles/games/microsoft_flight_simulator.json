@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "profile_id": "microsoft_flight_simulator",
+  "application": { "name": "Microsoft Flight Simulator", "type": "simulation", "executable": "FlightSimulator.exe" },
+  "theme": "midnight_glass",
+  "modes": [
+    { "id": "cockpit", "label": "Aircraft Cockpit", "controller_family": "aircraft_cockpit" },
+    { "id": "camera", "label": "Camera", "controller_family": "gamepad" }
+  ],
+  "switching": { "enabled": true, "strategy": "game_integration", "default_mode": "cockpit" }
+}

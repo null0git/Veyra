@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Veyra Theme",
+  "type": "object",
+  "required": ["schema_version", "theme_id", "name", "palette"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "theme_id": { "type": "string", "minLength": 2 },
+    "name": { "type": "string" },
+    "palette": {
+      "type": "object",
+      "required": ["background", "surface", "accent", "text"],
+      "properties": {
+        "background": { "type": "string" },
+        "surface": { "type": "string" },
+        "accent": { "type": "string" },
+        "secondary": { "type": "string" },
+        "highlight": { "type": "string" },
+        "text": { "type": "string" }
+      }
+    }
+  }
+}

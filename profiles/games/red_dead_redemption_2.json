@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "profile_id": "red_dead_redemption_2",
+  "application": { "name": "Red Dead Redemption 2", "type": "game", "executable": "RDR2.exe" },
+  "theme": "carbon_precision",
+  "modes": [
+    { "id": "on_foot", "label": "On Foot", "controller_family": "gamepad" },
+    { "id": "horse", "label": "Horse Riding", "controller_family": "horse_riding" }
+  ],
+  "switching": {
+    "enabled": true,
+    "strategy": "hotkey",
+    "default_mode": "on_foot"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "profile_id": "pcsx2",
+  "application": { "name": "PCSX2", "type": "emulator", "executable": "pcsx2-qt.exe" },
+  "theme": "carbon_precision",
+  "modes": [
+    { "id": "ps2", "label": "DualShock 2", "controller_family": "gamepad" }
+  ],
+  "switching": { "enabled": false, "strategy": "emulator_adapter", "default_mode": "ps2" }
+}

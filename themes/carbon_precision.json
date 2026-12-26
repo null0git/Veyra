@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "theme_id": "carbon_precision",
+  "name": "Carbon Precision",
+  "palette": {
+    "background": "#0A0C10",
+    "surface": "#131720",
+    "accent": "#60A5FA",
+    "secondary": "#94A3B8",
+    "highlight": "#22D3EE",
+    "text": "#E2E8F0"
+  },
+  "effects": { "blur": false, "opacity": 0.92, "animations": false }
+}

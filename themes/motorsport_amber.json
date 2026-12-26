@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "theme_id": "motorsport_amber",
+  "name": "Motorsport Amber",
+  "palette": {
+    "background": "#0C0F14",
+    "surface": "#161B24",
+    "accent": "#F59E0B",
+    "secondary": "#EF4444",
+    "highlight": "#22D3EE",
+    "text": "#F1F5F9"
+  },
+  "effects": { "blur": false, "opacity": 0.94, "animations": true }
+}

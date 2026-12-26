@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "profile_id": "retroarch",
+  "application": { "name": "RetroArch", "type": "emulator", "executable": "retroarch.exe" },
+  "theme": "nordic_light",
+  "modes": [
+    { "id": "retro", "label": "Classic Gamepad", "controller_family": "gamepad" }
+  ],
+  "switching": {
+    "enabled": false,
+    "strategy": "emulator_adapter",
+    "default_mode": "retro"
+  }
+}

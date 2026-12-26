@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "profile_id": "forza_horizon_5",
+  "application": { "name": "Forza Horizon 5", "type": "game", "executable": "ForzaHorizon5.exe" },
+  "theme": "motorsport_amber",
+  "modes": [
+    { "id": "racing", "label": "Steering Wheel", "controller_family": "racing_wheel" },
+    { "id": "menu", "label": "Menus", "controller_family": "gamepad" }
+  ],
+  "switching": {
+    "enabled": true,
+    "strategy": "game_integration",
+    "default_mode": "racing"
+  }
+}

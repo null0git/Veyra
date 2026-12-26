@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "theme_id": "midnight_glass",
+  "name": "Midnight Glass",
+  "palette": {
+    "background": "#0B1020",
+    "surface": "#151D32",
+    "accent": "#3478F6",
+    "secondary": "#8B5CF6",
+    "highlight": "#22D3EE",
+    "text": "#E8EDF7"
+  },
+  "effects": { "blur": true, "opacity": 0.85, "animations": true }
+}

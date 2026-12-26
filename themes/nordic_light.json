@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "theme_id": "nordic_light",
+  "name": "Nordic Light",
+  "palette": {
+    "background": "#F8FAFC",
+    "surface": "#FFFFFF",
+    "accent": "#2563EB",
+    "secondary": "#64748B",
+    "highlight": "#0891B2",
+    "text": "#0F172A"
+  },
+  "effects": { "blur": false, "opacity": 0.96, "animations": true }
+}

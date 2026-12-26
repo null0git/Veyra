@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Veyra Controller Layout",
+  "type": "object",
+  "required": ["schema_version", "layout_id", "orientation", "elements"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "layout_id": { "type": "string", "minLength": 2 },
+    "orientation": { "enum": ["landscape", "portrait"] },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "input", "position"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "enum": ["button", "joystick", "wheel", "pedal", "slider", "gauge", "toggle"] },
+          "label": { "type": "string" },
+          "input": { "type": "string" },
+          "position": {
+            "type": "object",
+            "required": ["x", "y"],
+            "properties": {
+              "x": { "type": "number", "minimum": 0, "maximum": 1 },
+              "y": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          },
+          "size_px": { "type": "integer", "minimum": 24, "maximum": 320 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,410 @@
+name: Veyra Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+        type: string
+      prerelease:
+        description: 'Mark release as prerelease'
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: 'Create release as draft'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: '22'
+  JAVA_VERSION: '17'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Resolve release version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag_name }}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $TAG (version $VERSION)"
+
+  # 1. Windows Desktop Installer (NSIS .exe + MSI .msi via Tauri)
+  build-windows-desktop:
+    name: Windows Desktop (NSIS & MSI)
+    needs: prepare
+    runs-on: windows-latest
+    continue-on-error: true
+    outputs:
+      status: ${{ steps.record.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Install frontend dependencies
+        working-directory: desktop/frontend
+        run: npm ci || npm install
+
+      - name: Build Tauri Windows installers (MSI + NSIS)
+        id: tauri_build
+        working-directory: desktop
+        run: |
+          npx --yes @tauri-apps/cli@2 build --bundles msi,nsis
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          Get-ChildItem -Path src-tauri\target\release\bundle -Recurse -Include *.msi,*.exe | ForEach-Object {
+            Copy-Item $_.FullName -Destination dist-release\ -Force
+          }
+          if ((Get-ChildItem dist-release | Measure-Object).Count -eq 0) {
+            throw "No Windows installer binaries produced"
+          }
+
+      - name: Upload Windows installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-desktop
+          path: desktop/dist-release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - id: record
+        if: always()
+        shell: bash
+        run: |
+          if [ "${{ steps.tauri_build.outcome }}" = "success" ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 2. Windows Headless Server CLI (Rust .exe + .zip)
+  build-windows-server:
+    name: Windows Server CLI (Portable)
+    needs: prepare
+    runs-on: windows-latest
+    continue-on-error: true
+    outputs:
+      status: ${{ steps.record.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/backend
+
+      - name: Build Rust server binary
+        id: rust_build
+        working-directory: desktop/backend
+        run: |
+          cargo build --release
+          $ver = "${{ needs.prepare.outputs.version }}"
+          $pkgDir = "dist-server\veyra-server-windows-x64-v$ver"
+          New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
+          Copy-Item target\release\veyra-server.exe $pkgDir\ -Force
+          Copy-Item ..\..\drivers\windows\install-driver.ps1 $pkgDir\ -Force -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$pkgDir\*" -DestinationPath "dist-server\veyra-server-windows-x64-v$ver.zip" -Force
+
+      - name: Upload Windows server artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-server
+          path: desktop/backend/dist-server/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - id: record
+        if: always()
+        shell: bash
+        run: |
+          if [ "${{ steps.rust_build.outcome }}" = "success" ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 3. Android APK (Release signed when keystore secrets exist, else unsigned release/debug)
+  build-android-apk:
+    name: Android APK
+    needs: prepare
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    outputs:
+      status: ${{ steps.record.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore optional release keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Android APK
+        id: apk_build
+        working-directory: android
+        env:
+          VEYRA_KEYSTORE_PATH: release.keystore
+          VEYRA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VEYRA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VEYRA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VEYRA_VERSION_NAME: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [ ! -f ./gradlew ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+          chmod +x ./gradlew
+          mkdir -p dist-apk
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            ./gradlew assembleRelease --stacktrace
+            cp app/build/outputs/apk/release/*.apk "dist-apk/veyra-android-v${{ needs.prepare.outputs.version }}.apk"
+          else
+            ./gradlew assembleDebug --stacktrace
+            cp app/build/outputs/apk/debug/*.apk "dist-apk/veyra-android-v${{ needs.prepare.outputs.version }}-unsigned.apk"
+          fi
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android-apk
+          path: android/dist-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - id: record
+        if: always()
+        run: |
+          if [ "${{ steps.apk_build.outcome }}" = "success" ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 4. Android App Bundle (AAB for Google Play)
+  build-android-aab:
+    name: Android App Bundle (AAB)
+    needs: prepare
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    outputs:
+      status: ${{ steps.record.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore optional release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
+          fi
+
+      - name: Build Android AAB
+        id: aab_build
+        working-directory: android
+        env:
+          VEYRA_KEYSTORE_PATH: release.keystore
+          VEYRA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VEYRA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VEYRA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VEYRA_VERSION_NAME: ${{ needs.prepare.outputs.version }}
+        run: |
+          if [ ! -f ./gradlew ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+          chmod +x ./gradlew
+          mkdir -p dist-aab
+          ./gradlew bundleRelease --stacktrace
+          cp app/build/outputs/bundle/release/*.aab "dist-aab/veyra-android-v${{ needs.prepare.outputs.version }}.aab"
+
+      - name: Upload Android AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android-aab
+          path: android/dist-aab/*.aab
+          if-no-files-found: error
+          retention-days: 14
+
+      - id: record
+        if: always()
+        run: |
+          if [ "${{ steps.aab_build.outcome }}" = "success" ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 5. Shared Profiles, Themes, Schemas & Integration SDK Bundle
+  build-assets-bundle:
+    name: Profiles, Themes & SDK Bundle
+    needs: prepare
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    outputs:
+      status: ${{ steps.record.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package profiles, themes, schemas, SDK & icons
+        id: bundle_step
+        run: |
+          mkdir -p dist-bundle
+          zip -r "dist-bundle/veyra-profiles-sdk-v${{ needs.prepare.outputs.version }}.zip" \
+            profiles themes shared integrations sdk assets documentation
+
+      - name: Upload SDK & assets bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-bundle
+          path: dist-bundle/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - id: record
+        if: always()
+        run: |
+          if [ "${{ steps.bundle_step.outcome }}" = "success" ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Final Release Publisher — ALWAYS runs and publishes ONLY successful artifacts
+  publish-release:
+    name: Publish successful artifacts
+    if: always()
+    needs:
+      - prepare
+      - build-windows-desktop
+      - build-windows-server
+      - build-android-apk
+      - build-android-aab
+      - build-assets-bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all succeeded artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: collected-artifacts
+          pattern: release-*
+          merge-multiple: true
+        continue-on-error: true
+
+      - name: Inspect succeeded files and generate checksums + release notes
+        id: summary
+        run: |
+          mkdir -p release-files
+          if [ -d collected-artifacts ]; then
+            find collected-artifacts -type f -exec cp {} release-files/ \;
+          fi
+
+          FILE_COUNT=$(find release-files -type f | wc -l | tr -d ' ')
+          echo "file_count=$FILE_COUNT" >> "$GITHUB_OUTPUT"
+
+          if [ "$FILE_COUNT" -eq 0 ]; then
+            echo "All release build jobs failed — nothing to publish."
+            exit 1
+          fi
+
+          (cd release-files && sha256sum * > SHA256SUMS.txt)
+
+          WIN_DESK="${{ needs.build-windows-desktop.outputs.status || needs.build-windows-desktop.result }}"
+          WIN_SRV="${{ needs.build-windows-server.outputs.status || needs.build-windows-server.result }}"
+          AND_APK="${{ needs.build-android-apk.outputs.status || needs.build-android-apk.result }}"
+          AND_AAB="${{ needs.build-android-aab.outputs.status || needs.build-android-aab.result }}"
+          ASSETS="${{ needs.build-assets-bundle.outputs.status || needs.build-assets-bundle.result }}"
+
+          badge() {
+            if [ "$1" = "success" ]; then
+              echo "Released"
+            else
+              echo "Skipped (build failed)"
+            fi
+          }
+
+          cat <<EOF > release-notes.md
+          # Veyra ${{ needs.prepare.outputs.tag }}
+
+          This release was published with partial-success protection: every build target that succeeded is included below, even if another platform target failed.
+
+          ## Build Target Summary
+
+          | Target | Status |
+          | --- | --- |
+          | Windows Desktop Installer (MSI & NSIS) | $(badge "$WIN_DESK") |
+          | Windows Headless Server CLI (Portable ZIP) | $(badge "$WIN_SRV") |
+          | Android APK | $(badge "$AND_APK") |
+          | Android App Bundle (AAB) | $(badge "$AND_AAB") |
+          | Profiles, Themes & SDK Bundle | $(badge "$ASSETS") |
+
+          ## Included Files
+
+          Verify integrity using `SHA256SUMS.txt`.
+          EOF
+
+          ls -lh release-files/
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create or update GitHub Release (successful artifacts only)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Veyra ${{ needs.prepare.outputs.tag }}
+          body_path: release-notes.md
+          draft: ${{ github.event.inputs.draft == 'true' || false }}
+          prerelease: ${{ github.event.inputs.prerelease == 'true' || contains(needs.prepare.outputs.tag, '-') }}
+          fail_on_unmatched_files: false
+          files: release-files/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

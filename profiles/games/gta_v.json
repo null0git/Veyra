@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "profile_id": "gta_v",
+  "application": { "name": "Grand Theft Auto V", "type": "game", "executable": "GTA5.exe" },
+  "theme": "midnight_glass",
+  "modes": [
+    { "id": "walking", "label": "On Foot", "controller_family": "gamepad" },
+    { "id": "driving", "label": "Driving", "controller_family": "racing_wheel" },
+    { "id": "flying", "label": "Aircraft", "controller_family": "aircraft_cockpit" }
+  ],
+  "switching": {
+    "enabled": true,
+    "strategy": "game_integration",
+    "default_mode": "walking"
+  }
+}

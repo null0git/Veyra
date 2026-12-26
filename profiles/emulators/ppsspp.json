@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "profile_id": "ppsspp",
+  "application": { "name": "PPSSPP", "type": "emulator", "executable": "PPSSPPWindows64.exe" },
+  "theme": "midnight_glass",
+  "modes": [
+    { "id": "psp", "label": "PSP Layout", "controller_family": "gamepad" }
+  ],
+  "switching": {
+    "enabled": false,
+    "strategy": "emulator_adapter",
+    "default_mode": "psp"
+  }
+}

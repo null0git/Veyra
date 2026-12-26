@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "profile_id": "rpcs3",
+  "application": { "name": "RPCS3", "type": "emulator", "executable": "rpcs3.exe" },
+  "theme": "midnight_glass",
+  "modes": [
+    { "id": "ps3", "label": "DualShock 3", "controller_family": "gamepad" }
+  ],
+  "switching": { "enabled": false, "strategy": "emulator_adapter", "default_mode": "ps3" }
+}

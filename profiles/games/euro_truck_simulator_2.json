@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "profile_id": "euro_truck_simulator_2",
+  "application": { "name": "Euro Truck Simulator 2", "type": "simulation", "executable": "eurotrucks2.exe" },
+  "theme": "carbon_precision",
+  "modes": [
+    { "id": "truck", "label": "Truck Dashboard", "controller_family": "truck_sim" },
+    { "id": "menu", "label": "Menus", "controller_family": "gamepad" }
+  ],
+  "switching": { "enabled": true, "strategy": "game_integration", "default_mode": "truck" }
+}

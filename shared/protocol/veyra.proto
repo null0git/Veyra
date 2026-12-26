@@ -1,0 +1,29 @@
+syntax = "proto3";
+package veyra.v1;
+
+enum TransportType {
+  TRANSPORT_WIFI = 0;
+  TRANSPORT_HOTSPOT = 1;
+  TRANSPORT_BLUETOOTH = 2;
+}
+
+message PairRequest {
+  string display_name = 1;
+  string pin = 2;
+  TransportType transport = 3;
+}
+
+message PairResponse {
+  bool ok = 1;
+  uint32 player_slot = 2;
+  uint32 session_token = 3;
+  string error = 4;
+}
+
+message TelemetryEvent {
+  string application = 1;
+  string player_state = 2;
+  float speed_kmh = 3;
+  int32 gear = 4;
+  uint32 rpm = 5;
+}
