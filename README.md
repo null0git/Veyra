@@ -36,4 +36,3 @@ cd android && ./gradlew testDebugUnitTest
 ## License
 
 Apache-2.0
-"# Veyra" 

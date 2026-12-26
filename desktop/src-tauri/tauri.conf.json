@@ -29,8 +29,7 @@
     "targets": ["msi", "nsis"],
     "icon": [
       "icons/icon.ico",
-      "icons/icon.png",
-      "icons/icon.jpg"
+      "icons/icon.png"
     ],
     "windows": {
       "nsis": {

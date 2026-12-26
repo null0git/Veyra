@@ -76,13 +76,28 @@ jobs:
         working-directory: desktop/frontend
         run: npm ci || npm install
 
+      - name: Generate Tauri Windows icons if missing
+        working-directory: desktop
+        run: |
+          if (!(Test-Path "src-tauri\icons\icon.ico") -or !(Test-Path "src-tauri\icons\icon.png")) {
+            New-Item -ItemType Directory -Force -Path "src-tauri\icons" | Out-Null
+            npx --yes @tauri-apps/cli@2 icon ..\assets\icon\veyra-icon.svg --output src-tauri\icons
+          }
+
       - name: Build Tauri Windows installers (MSI + NSIS)
         id: tauri_build
         working-directory: desktop
         run: |
           npx --yes @tauri-apps/cli@2 build --bundles msi,nsis
+          if ($LASTEXITCODE -ne 0) {
+            throw "Tauri build failed with exit code $LASTEXITCODE"
+          }
+          $bundlePath = "src-tauri\target\release\bundle"
+          if (!(Test-Path $bundlePath)) {
+            throw "Bundle directory not found at $bundlePath"
+          }
           New-Item -ItemType Directory -Force -Path dist-release | Out-Null
-          Get-ChildItem -Path src-tauri\target\release\bundle -Recurse -Include *.msi,*.exe | ForEach-Object {
+          Get-ChildItem -Path $bundlePath -Recurse -Include *.msi,*.exe | ForEach-Object {
             Copy-Item $_.FullName -Destination dist-release\ -Force
           }
           if ((Get-ChildItem dist-release | Measure-Object).Count -eq 0) {

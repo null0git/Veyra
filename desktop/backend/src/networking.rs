@@ -126,27 +126,33 @@ impl VeyraServer {
         });
 
         let mut buf = [0u8; PACKET_SIZE_BYTES * 2];
-        loop {
-            let (len, peer) = udp_socket.recv_from(&mut buf).await?;
-            if let Ok(packet) = InputPacket::decode(&buf[..len]) {
-                let authorized = self
-                    .devices
-                    .read()
-                    .await
-                    .validate_session(packet.player_slot, packet.session_token);
-                if authorized {
-                    let _ = self.pool.write().await.apply_input(&packet);
-                } else {
-                    debug!("Rejected unauthorized packet from {peer} for P{}", packet.player_slot);
+        let devices_udp = self.devices.clone();
+        let pool_udp = self.pool.clone();
+        let udp_loop = async {
+            loop {
+                let (len, peer) = udp_socket.recv_from(&mut buf).await?;
+                if let Ok(packet) = InputPacket::decode(&buf[..len]) {
+                    let authorized = devices_udp
+                        .read()
+                        .await
+                        .validate_session(packet.player_slot, packet.session_token);
+                    if authorized {
+                        let _ = pool_udp.write().await.apply_input(&packet);
+                    } else {
+                        debug!("Rejected unauthorized packet from {peer} for P{}", packet.player_slot);
+                    }
                 }
             }
-        }
+            #[allow(unreachable_code)]
+            Ok::<(), anyhow::Error>(())
+        };
 
-        #[allow(unreachable_code)]
-        {
-            tcp_task.abort();
-            watchdog_task.abort();
-            Ok(())
-        }
+        let result = tokio::select! {
+            res = udp_loop => res,
+            res = tcp_task => res.map_err(anyhow::Error::from),
+            res = watchdog_task => res.map_err(anyhow::Error::from),
+        };
+
+        result
     }
 }
