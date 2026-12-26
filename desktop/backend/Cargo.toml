@@ -26,6 +26,11 @@ clap = { version = "4.5", features = ["derive"] }
 uuid = { version = "1.11", features = ["v4", "serde"] }
 rand = "0.8"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+vigem-client = "0.1"
+serialport = { version = "4.6", default-features = false }
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+
 [profile.release]
 opt-level = 3
 lto = "thin"

@@ -6,10 +6,6 @@
 extern "C" {
 #endif
 
-/**
- * Compact HID gamepad report submitted to a virtual HID device slot.
- * Aligns with desktop/backend/src/protocol.rs for zero-copy translation.
- */
 typedef struct VeyraHidReport {
     uint8_t  report_id;
     uint32_t buttons;

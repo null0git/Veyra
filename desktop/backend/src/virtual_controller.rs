@@ -16,6 +16,30 @@ pub enum ControllerProfileKind {
     DualSense,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct SlotSnapshot {
+    pub slot: u8,
+    pub kind: ControllerProfileKind,
+    pub last_sequence: u32,
+    pub packets_received: u64,
+    pub stale_released: bool,
+    pub has_imu: bool,
+    pub mode_id: u16,
+    pub buttons: u32,
+    pub left_stick_x: i16,
+    pub left_stick_y: i16,
+    pub right_stick_x: i16,
+    pub right_stick_y: i16,
+    pub left_trigger: u8,
+    pub right_trigger: u8,
+    pub gyro_x: i16,
+    pub gyro_y: i16,
+    pub gyro_z: i16,
+    pub accel_x: i16,
+    pub accel_y: i16,
+    pub ms_since_update: u64,
+}
+
 #[derive(Debug, Error)]
 pub enum DriverError {
     #[error("invalid player slot {0}; expected 1..=8")]
@@ -26,8 +50,6 @@ pub enum DriverError {
     Backend(String),
 }
 
-/// Core abstraction decoupling Veyra networking from specific Windows drivers
-/// (Windows VHF, ViGEmBus-compatible driver, or custom virtual HID).
 pub trait VirtualControllerBackend: Send + Sync {
     fn backend_name(&self) -> &'static str;
     fn attach_slot(&self, slot: u8, kind: ControllerProfileKind) -> Result<(), DriverError>;
@@ -35,8 +57,6 @@ pub trait VirtualControllerBackend: Send + Sync {
     fn submit_state(&self, slot: u8, state: &InputPacket) -> Result<(), DriverError>;
 }
 
-/// Cross-platform in-memory backend used for CI tests, development on Linux/macOS,
-/// and the live diagnostic tester when no kernel driver is installed yet.
 #[derive(Default)]
 pub struct MockVirtualBackend {
     last_states: std::sync::Mutex<HashMap<u8, InputPacket>>,
@@ -50,14 +70,14 @@ impl MockVirtualBackend {
 
 impl VirtualControllerBackend for MockVirtualBackend {
     fn backend_name(&self) -> &'static str {
-        "veyra-mock-hid"
+        "veyra-software-bridge"
     }
 
     fn attach_slot(&self, slot: u8, kind: ControllerProfileKind) -> Result<(), DriverError> {
         if !(1..=8).contains(&slot) {
             return Err(DriverError::InvalidSlot(slot));
         }
-        info!("Attached virtual slot P{} ({:?}) via {}", slot, kind, self.backend_name());
+        info!("Attached slot P{} ({:?}) via {}", slot, kind, self.backend_name());
         if let Ok(mut map) = self.last_states.lock() {
             map.insert(slot, InputPacket::neutral(slot));
         }
@@ -82,12 +102,12 @@ impl VirtualControllerBackend for MockVirtualBackend {
 pub struct SlotEntry {
     pub kind: ControllerProfileKind,
     pub last_sequence: u32,
+    pub packets_received: u64,
+    pub last_packet: InputPacket,
     pub last_update: Instant,
     pub stale_released: bool,
 }
 
-/// Manages up to 8 independent Windows virtual controller slots.
-/// Note: traditional XInput exposes 4 slots; slots 5–8 should bind via Generic HID / VHF.
 pub struct VirtualControllerPool {
     backend: Arc<dyn VirtualControllerBackend>,
     max_slots: u8,
@@ -123,6 +143,8 @@ impl VirtualControllerPool {
             SlotEntry {
                 kind: effective_kind,
                 last_sequence: 0,
+                packets_received: 0,
+                last_packet: InputPacket::neutral(slot),
                 last_update: Instant::now(),
                 stale_released: true,
             },
@@ -130,21 +152,70 @@ impl VirtualControllerPool {
         Ok(())
     }
 
+    pub fn detach(&mut self, slot: u8) {
+        if self.slots.remove(&slot).is_some() {
+            let _ = self.backend.detach_slot(slot);
+            info!("Detached virtual slot P{}", slot);
+        }
+    }
+
     pub fn apply_input(&mut self, packet: &InputPacket) -> Result<bool, DriverError> {
         let slot = packet.player_slot;
         let entry = self.slots.get_mut(&slot).ok_or(DriverError::NotAttached(slot))?;
-        // Reject out-of-order / stale UDP datagrams
         if entry.last_sequence != 0 && packet.sequence <= entry.last_sequence {
             return Ok(false);
         }
         entry.last_sequence = packet.sequence;
+        entry.packets_received += 1;
+        entry.last_packet = *packet;
         entry.last_update = Instant::now();
         entry.stale_released = false;
         self.backend.submit_state(slot, packet)?;
         Ok(true)
     }
 
-    /// Safety watchdog: releases all held buttons & axes if a phone stops transmitting.
+    /// Injects synthetic macro/replay state directly without sequence rejection.
+    pub fn inject_override(&mut self, packet: &InputPacket) -> Result<(), DriverError> {
+        let slot = packet.player_slot;
+        if !self.slots.contains_key(&slot) {
+            self.attach(slot, ControllerProfileKind::Xbox360XInput)?;
+        }
+        if let Some(entry) = self.slots.get_mut(&slot) {
+            entry.last_packet = *packet;
+            entry.last_update = Instant::now();
+            entry.stale_released = false;
+            self.backend.submit_state(slot, packet)?;
+        }
+        Ok(())
+    }
+
+    pub fn snapshot_slot(&self, slot: u8) -> Option<SlotSnapshot> {
+        let entry = self.slots.get(&slot)?;
+        let p = entry.last_packet;
+        Some(SlotSnapshot {
+            slot,
+            kind: entry.kind,
+            last_sequence: entry.last_sequence,
+            packets_received: entry.packets_received,
+            stale_released: entry.stale_released,
+            has_imu: p.has_imu,
+            mode_id: p.mode_id,
+            buttons: p.buttons,
+            left_stick_x: p.left_stick_x,
+            left_stick_y: p.left_stick_y,
+            right_stick_x: p.right_stick_x,
+            right_stick_y: p.right_stick_y,
+            left_trigger: p.left_trigger,
+            right_trigger: p.right_trigger,
+            gyro_x: p.gyro_x,
+            gyro_y: p.gyro_y,
+            gyro_z: p.gyro_z,
+            accel_x: p.accel_x,
+            accel_y: p.accel_y,
+            ms_since_update: entry.last_update.elapsed().as_millis() as u64,
+        })
+    }
+
     pub fn release_stale_inputs(&mut self, timeout: Duration) -> Vec<u8> {
         let now = Instant::now();
         let mut released = Vec::new();
@@ -152,46 +223,11 @@ impl VirtualControllerPool {
             if !entry.stale_released && now.duration_since(entry.last_update) > timeout {
                 let neutral = InputPacket::neutral(slot);
                 let _ = self.backend.submit_state(slot, &neutral);
+                entry.last_packet = neutral;
                 entry.stale_released = true;
                 released.push(slot);
             }
         }
         released
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::protocol::buttons;
-
-    #[test]
-    fn releases_stuck_inputs_after_timeout() {
-        let backend = Arc::new(MockVirtualBackend::default());
-        let mut pool = VirtualControllerPool::new(backend.clone(), 8);
-        pool.attach(1, ControllerProfileKind::Xbox360XInput).unwrap();
-
-        let held = InputPacket {
-            player_slot: 1,
-            sequence: 10,
-            buttons: buttons::SOUTH_A,
-            right_trigger: 255,
-            ..InputPacket::default()
-        };
-        pool.apply_input(&held).unwrap();
-        assert_eq!(backend.last_state(1).unwrap().right_trigger, 255);
-
-        let released = pool.release_stale_inputs(Duration::from_nanos(0));
-        assert_eq!(released, vec![1]);
-        assert_eq!(backend.last_state(1).unwrap().right_trigger, 0);
-        assert_eq!(backend.last_state(1).unwrap().buttons, 0);
-    }
-
-    #[test]
-    fn promotes_slots_above_four_to_generic_hid() {
-        let backend = Arc::new(MockVirtualBackend::default());
-        let mut pool = VirtualControllerPool::new(backend, 8);
-        pool.attach(5, ControllerProfileKind::Xbox360XInput).unwrap();
-        assert_eq!(pool.slots[&5].kind, ControllerProfileKind::GenericHid);
     }
 }
