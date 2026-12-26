@@ -91,7 +91,7 @@ jobs:
 
       - name: Upload Windows server artifact
         if: steps.rust_build.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows-server
           path: desktop/backend/dist-server/*.zip
@@ -164,7 +164,7 @@ jobs:
 
       - name: Upload Windows installer artifacts
         if: steps.tauri_build.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows-desktop
           path: desktop/dist-release/*
@@ -236,7 +236,7 @@ jobs:
           fi
 
       - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-android-apk
           path: android/dist-apk/*.apk
@@ -298,7 +298,7 @@ jobs:
           cp app/build/outputs/bundle/release/*.aab "dist-aab/veyra-android-v${{ needs.prepare.outputs.version }}.aab"
 
       - name: Upload Android AAB artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-android-aab
           path: android/dist-aab/*.aab
@@ -334,7 +334,7 @@ jobs:
             profiles themes shared integrations sdk assets documentation
 
       - name: Upload SDK & assets bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-assets-bundle
           path: dist-bundle/*.zip
