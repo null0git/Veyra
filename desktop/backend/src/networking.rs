@@ -55,7 +55,7 @@ impl VeyraServer {
 
         let devices_tcp = self.devices.clone();
         let pool_tcp = self.pool.clone();
-        let tcp_task = tokio::spawn(async move {
+        let tcp_task: tokio::task::JoinHandle<()> = tokio::spawn(async move {
             loop {
                 let Ok((stream, peer)) = tcp_listener.accept().await else {
                     continue;
@@ -114,7 +114,7 @@ impl VeyraServer {
 
         let pool_wd = self.pool.clone();
         let timeout = Duration::from_millis(self.config.stale_timeout_ms);
-        let watchdog_task = tokio::spawn(async move {
+        let watchdog_task: tokio::task::JoinHandle<()> = tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_millis(50));
             loop {
                 interval.tick().await;
@@ -147,12 +147,10 @@ impl VeyraServer {
             Ok::<(), anyhow::Error>(())
         };
 
-        let result = tokio::select! {
+        tokio::select! {
             res = udp_loop => res,
             res = tcp_task => res.map_err(anyhow::Error::from),
             res = watchdog_task => res.map_err(anyhow::Error::from),
-        };
-
-        result
+        }
     }
 }

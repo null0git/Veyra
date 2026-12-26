@@ -51,10 +51,68 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Resolved release tag: $TAG (version $VERSION)"
 
-  # 1. Windows Desktop Installer (NSIS .exe + MSI .msi via Tauri)
+  # 1. Windows Headless Server CLI (Rust .exe + .zip) — builds FIRST before other targets
+  build-windows-server:
+    name: Windows Server CLI (Portable)
+    needs: prepare
+    runs-on: windows-latest
+    continue-on-error: true
+    outputs:
+      status: ${{ steps.record.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/backend
+
+      - name: Build Rust server binary
+        id: rust_build
+        shell: pwsh
+        working-directory: desktop/backend
+        run: |
+          cargo build --release --bin veyra-server
+          if ($LASTEXITCODE -ne 0) {
+            throw "cargo build --release --bin veyra-server failed with exit code $LASTEXITCODE"
+          }
+          $exePath = "target\release\veyra-server.exe"
+          if (!(Test-Path $exePath)) {
+            Get-ChildItem -Path target\release -ErrorAction SilentlyContinue | Select-Object Name
+            throw "veyra-server.exe was not found at $exePath"
+          }
+          $ver = "${{ needs.prepare.outputs.version }}"
+          $pkgDir = "dist-server\veyra-server-windows-x64-v$ver"
+          New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
+          Copy-Item $exePath $pkgDir\ -Force
+          Copy-Item ..\..\drivers\windows\install-driver.ps1 $pkgDir\ -Force -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$pkgDir\*" -DestinationPath "dist-server\veyra-server-windows-x64-v$ver.zip" -Force
+
+      - name: Upload Windows server artifact
+        if: steps.rust_build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-server
+          path: desktop/backend/dist-server/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - id: record
+        if: always()
+        shell: bash
+        run: |
+          if [ "${{ steps.rust_build.outcome }}" = "success" ]; then
+            echo "status=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 2. Windows Desktop Installer (NSIS .exe + MSI .msi via Tauri)
   build-windows-desktop:
     name: Windows Desktop (NSIS & MSI)
-    needs: prepare
+    needs: [prepare, build-windows-server]
+    if: always() && needs.prepare.result == 'success'
     runs-on: windows-latest
     continue-on-error: true
     outputs:
@@ -105,6 +163,7 @@ jobs:
           }
 
       - name: Upload Windows installer artifacts
+        if: steps.tauri_build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: release-windows-desktop
@@ -122,57 +181,11 @@ jobs:
             echo "status=failed" >> "$GITHUB_OUTPUT"
           fi
 
-  # 2. Windows Headless Server CLI (Rust .exe + .zip)
-  build-windows-server:
-    name: Windows Server CLI (Portable)
-    needs: prepare
-    runs-on: windows-latest
-    continue-on-error: true
-    outputs:
-      status: ${{ steps.record.outputs.status }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: desktop/backend
-
-      - name: Build Rust server binary
-        id: rust_build
-        working-directory: desktop/backend
-        run: |
-          cargo build --release
-          $ver = "${{ needs.prepare.outputs.version }}"
-          $pkgDir = "dist-server\veyra-server-windows-x64-v$ver"
-          New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
-          Copy-Item target\release\veyra-server.exe $pkgDir\ -Force
-          Copy-Item ..\..\drivers\windows\install-driver.ps1 $pkgDir\ -Force -ErrorAction SilentlyContinue
-          Compress-Archive -Path "$pkgDir\*" -DestinationPath "dist-server\veyra-server-windows-x64-v$ver.zip" -Force
-
-      - name: Upload Windows server artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-windows-server
-          path: desktop/backend/dist-server/*.zip
-          if-no-files-found: error
-          retention-days: 14
-
-      - id: record
-        if: always()
-        shell: bash
-        run: |
-          if [ "${{ steps.rust_build.outcome }}" = "success" ]; then
-            echo "status=success" >> "$GITHUB_OUTPUT"
-          else
-            echo "status=failed" >> "$GITHUB_OUTPUT"
-          fi
-
   # 3. Android APK (Release signed when keystore secrets exist, else unsigned release/debug)
   build-android-apk:
     name: Android APK
-    needs: prepare
+    needs: [prepare, build-windows-server]
+    if: always() && needs.prepare.result == 'success'
     runs-on: ubuntu-latest
     continue-on-error: true
     outputs:
@@ -242,7 +255,8 @@ jobs:
   # 4. Android App Bundle (AAB for Google Play)
   build-android-aab:
     name: Android App Bundle (AAB)
-    needs: prepare
+    needs: [prepare, build-windows-server]
+    if: always() && needs.prepare.result == 'success'
     runs-on: ubuntu-latest
     continue-on-error: true
     outputs:
@@ -303,7 +317,8 @@ jobs:
   # 5. Shared Profiles, Themes, Schemas & Integration SDK Bundle
   build-assets-bundle:
     name: Profiles, Themes & SDK Bundle
-    needs: prepare
+    needs: [prepare, build-windows-server]
+    if: always() && needs.prepare.result == 'success'
     runs-on: ubuntu-latest
     continue-on-error: true
     outputs:
